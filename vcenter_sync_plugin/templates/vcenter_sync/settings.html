@@ -1,0 +1,54 @@
+{% extends 'base/layout.html' %}
+{% load form_helpers %}
+
+{% block title %}vCenter Sync Settings{% endblock %}
+
+{% block content %}
+<form method="post">
+  {% csrf_token %}
+  <div class="row">
+    <div class="col-lg-6">
+      <div class="card mb-3">
+        <h5 class="card-header">NetBox 連線</h5>
+        <div class="card-body">
+          {% render_field form.netbox_url %}
+          {% render_field form.netbox_token %}
+          {% render_field form.netbox_validate_tls %}
+        </div>
+      </div>
+      <div class="card mb-3">
+        <h5 class="card-header">排程與紀錄</h5>
+        <div class="card-body">
+          {% render_field form.sync_schedule %}
+          {% render_field form.log_level %}
+          {% render_field form.cache_directory %}
+          {% render_field form.job_retention_days %}
+        </div>
+      </div>
+    </div>
+    <div class="col-lg-6">
+      <div class="card mb-3">
+        <h5 class="card-header">同步行為</h5>
+        <div class="card-body">
+          {% render_field form.primary_tag %}
+          {% render_field form.cpu_cores_as_int %}
+          {% render_field form.prune_enabled %}
+          {% render_field form.prune_delay_in_days %}
+        </div>
+      </div>
+      <div class="card mb-3">
+        <h5 class="card-header">Telegram 通知</h5>
+        <div class="card-body">
+          {% render_field form.alert_on_errors %}
+          {% render_field form.telegram_bot_token %}
+          {% render_field form.telegram_chat_id %}
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="text-end">
+    <a href="{% url 'plugins:vcenter_sync_plugin:dashboard' %}" class="btn btn-outline-secondary">取消</a>
+    <button type="submit" class="btn btn-primary"><i class="mdi mdi-content-save"></i> 儲存</button>
+  </div>
+</form>
+{% endblock %}

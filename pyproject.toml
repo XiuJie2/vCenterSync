@@ -1,0 +1,45 @@
+[build-system]
+requires = ["setuptools>=68"]
+build-backend = "setuptools.build_meta"
+
+[project]
+name = "vcentersync"
+version = "0.1.0"
+description = "NetBox plugin that syncs VMware vCenter inventory into NetBox (wraps netbox-sync)"
+readme = "README.md"
+requires-python = ">=3.10"
+license = "MIT"
+authors = [
+    {name = "lixiujie85", email = "lixiujie85@gmail.com"}
+]
+dependencies = [
+    "django-rq>=2.4.0",
+    # Used by the bundled netbox-sync engine.
+    "pyvmomi>=8.0,<9",
+    "aiodns>=3.0",
+    "packaging>=21.0",
+    "PyYAML>=5.4.0",
+    "requests>=2.25.0",
+    "urllib3>=1.26.0",
+]
+
+[project.optional-dependencies]
+dev = [
+    "ruff>=0.4.0",
+    "pytest>=7.0",
+]
+
+[tool.setuptools.packages.find]
+include = ["vcenter_sync_plugin*"]
+
+[tool.setuptools.package-data]
+vcenter_sync_plugin = ["templates/**/*.html", "engine/LICENSE.txt", "engine/netbox-sync.py"]
+
+[tool.ruff]
+target-version = "py310"
+line-length = 100
+extend-exclude = ["vcenter_sync_plugin/engine"]
+
+[tool.ruff.lint]
+select = ["E", "F", "W"]
+ignore = ["E501"]

@@ -1,0 +1,63 @@
+{% extends 'generic/object.html' %}
+{% load helpers %}
+
+{% block content %}
+{% if object.is_active %}
+  <script>window.setTimeout(function () { window.location.reload(); }, 5000);</script>
+  <div class="alert alert-primary d-flex align-items-center gap-2">
+    <div class="spinner-border spinner-border-sm"></div>
+    <div class="flex-grow-1">
+      {% if object.status == 'pending' %}等待 Worker 開始...{% else %}同步進行中，下方 log 每 5 秒更新。{% endif %}
+    </div>
+  </div>
+{% elif object.status == 'failed' %}
+  <div class="alert alert-danger"><strong>同步失敗：</strong>{{ object.error }}</div>
+{% elif object.status == 'partial' %}
+  <div class="alert alert-warning">同步完成，但有 <strong>{{ object.summary.errors }}</strong> 個錯誤，請看下方 log 中標紅的行。</div>
+{% elif object.status == 'success' %}
+  <div class="alert alert-success">
+    <i class="mdi mdi-check-circle"></i>
+    {% if object.dry_run %}試跑完成，下方 log 列出若實際同步會做的變更（沒有寫入 NetBox）。{% else %}同步成功完成。{% endif %}
+  </div>
+{% endif %}
+
+<div class="row">
+  <div class="col-md-6">
+    <div class="card">
+      <h5 class="card-header">任務</h5>
+      <table class="table table-hover attr-table">
+        <tr><th scope="row">狀態</th><td><span class="badge text-bg-{{ object.get_status_color }}">{{ object.get_status_display }}</span>{% if object.dry_run %} <span class="badge text-bg-light">試跑</span>{% endif %}</td></tr>
+        <tr><th scope="row">觸發</th><td>{{ object.get_trigger_display }}{% if object.triggered_by %}（{{ object.triggered_by }}）{% endif %}</td></tr>
+        <tr><th scope="row">vCenter</th><td>{{ object.servers|join:", "|default:"—" }}</td></tr>
+        <tr><th scope="row">開始</th><td>{{ object.start_time|date:"Y-m-d H:i:s" }}</td></tr>
+        <tr><th scope="row">結束</th><td>{{ object.end_time|date:"Y-m-d H:i:s"|default:"—" }}</td></tr>
+        <tr><th scope="row">耗時</th><td>{% if object.duration is not None %}{{ object.duration|floatformat:0 }} 秒{% else %}—{% endif %}</td></tr>
+      </table>
+    </div>
+  </div>
+  <div class="col-md-6">
+    <div class="card">
+      <h5 class="card-header">變更統計</h5>
+      <table class="table table-hover attr-table">
+        <tr><th scope="row">新增</th><td>{{ object.summary.created|default:0 }}</td></tr>
+        <tr><th scope="row">更新</th><td>{{ object.summary.updated|default:0 }}</td></tr>
+        <tr><th scope="row">刪除</th><td>{{ object.summary.deleted|default:0 }}</td></tr>
+        <tr><th scope="row">錯誤</th><td>{% if object.summary.errors %}<span class="badge text-bg-danger">{{ object.summary.errors }}</span>{% else %}0{% endif %}</td></tr>
+        <tr><th scope="row">警告</th><td>{% if object.summary.warnings %}<span class="badge text-bg-warning">{{ object.summary.warnings }}</span>{% else %}0{% endif %}</td></tr>
+      </table>
+    </div>
+  </div>
+</div>
+
+<div class="card">
+  <h5 class="card-header">Log</h5>
+  <div class="card-body p-0">
+    {% if log_lines %}
+    <pre class="mb-0 p-3 small" style="max-height: 70vh; overflow: auto; white-space: pre-wrap;">{% for level, line in log_lines %}<span class="{% if level == 'error' %}text-danger fw-bold{% elif level == 'warning' %}text-warning{% elif level == 'note' %}text-info{% endif %}">{{ line }}</span>
+{% endfor %}</pre>
+    {% else %}
+    <div class="p-3 text-muted">還沒有輸出</div>
+    {% endif %}
+  </div>
+</div>
+{% endblock %}

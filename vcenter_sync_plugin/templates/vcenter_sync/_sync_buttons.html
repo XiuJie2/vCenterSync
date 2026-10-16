@@ -1,0 +1,13 @@
+{% if perms.vcenter_sync_plugin.add_vcentersyncjob %}
+<form method="post" action="{% url 'plugins:vcenter_sync_plugin:trigger-sync' %}" class="d-inline">
+  {% csrf_token %}
+  <input type="hidden" name="return_url" value="{{ request.path }}">
+  <button type="submit" class="btn btn-success" {% if active_job %}disabled{% endif %}>
+    <i class="mdi mdi-sync"></i> 立即同步
+  </button>
+  <button type="submit" name="dry_run" value="1" class="btn btn-outline-primary" {% if active_job %}disabled{% endif %}
+          title="只讀取 vCenter 和 NetBox 並列出會做的變更，不寫入">
+    <i class="mdi mdi-eye-check-outline"></i> 試跑（不寫入）
+  </button>
+</form>
+{% endif %}

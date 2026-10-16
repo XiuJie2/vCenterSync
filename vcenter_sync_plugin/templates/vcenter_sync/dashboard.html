@@ -1,0 +1,402 @@
+{% extends 'base/layout.html' %}
+{% load helpers %}
+
+{% block title %}vCenter Sync Dashboard{% endblock %}
+
+{% block content %}
+<div class="row mb-3 align-items-center">
+  <div class="col">
+    <h1 class="mb-0"><i class="mdi mdi-cloud-sync text-primary"></i> vCenter Sync Dashboard</h1>
+    <div class="text-muted small">VMware vCenter → NetBox 同步總覽</div>
+  </div>
+  <div class="col-auto d-flex gap-2">
+    {% include 'vcenter_sync/_sync_buttons.html' %}
+    {% if perms.vcenter_sync_plugin.change_vcentersyncsettings %}
+    <a href="{% url 'plugins:vcenter_sync_plugin:settings' %}" class="btn btn-outline-secondary" title="Settings">
+      <i class="mdi mdi-cog"></i>
+    </a>
+    {% endif %}
+  </div>
+</div>
+
+{% for problem in problems %}
+  <div class="alert alert-warning"><i class="mdi mdi-alert"></i> {{ problem }}</div>
+{% endfor %}
+
+{% if active_job %}
+  <script>window.setTimeout(function () { window.location.reload(); }, 10000);</script>
+  <div class="alert alert-primary d-flex align-items-center gap-2">
+    <div class="spinner-border spinner-border-sm flex-shrink-0"></div>
+    <div class="flex-grow-1">
+      {% if active_job.dry_run %}試跑{% else %}同步{% endif %}任務
+      <a href="{{ active_job.get_absolute_url }}">#{{ active_job.pk }}</a>
+      {% if active_job.status == 'pending' %}等待 Worker 開始{% else %}執行中{% endif %}（開始於 {{ active_job.start_time|date:"H:i:s" }}）
+    </div>
+    <small class="text-muted">每 10 秒自動更新</small>
+  </div>
+{% endif %}
+
+{% if not inv.tag %}
+  <div class="alert alert-info">
+    NetBox 裡還沒有標籤「{{ settings_obj.primary_tag }}」的物件，完成第一次同步後這裡會顯示叢集、主機與 VM 統計。
+  </div>
+{% else %}
+
+{# ── Inventory summary ── #}
+<div class="row g-3 mb-4">
+  <div class="col-6 col-md-3">
+    <a href="{{ inv.urls.clusters }}" class="card shadow-sm h-100 border-0 text-reset text-decoration-none">
+      <div class="card-body">
+        <div class="d-flex align-items-center mb-2">
+          <i class="mdi mdi-server-network fs-4 text-primary me-2"></i>
+          <span class="text-muted small fw-semibold text-uppercase">叢集</span>
+        </div>
+        <div class="d-flex align-items-end gap-2">
+          <span class="display-6 fw-bold lh-1">{{ inv.clusters|length }}</span><span class="text-muted mb-1">個</span>
+        </div>
+        <div class="mt-2 small text-muted">{{ servers|length }} 台 vCenter</div>
+      </div>
+    </a>
+  </div>
+  <div class="col-6 col-md-3">
+    <a href="{{ inv.urls.hosts }}" class="card shadow-sm h-100 border-0 text-reset text-decoration-none">
+      <div class="card-body">
+        <div class="d-flex align-items-center mb-2">
+          <i class="mdi mdi-server fs-4 text-info me-2"></i>
+          <span class="text-muted small fw-semibold text-uppercase">ESXi 主機</span>
+        </div>
+        <div class="d-flex align-items-end gap-2">
+          <span class="display-6 fw-bold lh-1">{{ inv.hosts|length }}</span><span class="text-muted mb-1">台</span>
+        </div>
+        <div class="mt-2 small text-muted">
+          {% if inv.totals.vcpus %}運行中 VM 共 {{ inv.totals.vcpus|floatformat:0 }} vCPU{% endif %}
+        </div>
+      </div>
+    </a>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card shadow-sm h-100 border-0">
+      <div class="card-body">
+        <div class="d-flex align-items-center mb-2">
+          <i class="mdi mdi-monitor-multiple fs-4 text-success me-2"></i>
+          <span class="text-muted small fw-semibold text-uppercase">虛擬機</span>
+        </div>
+        <div class="d-flex align-items-end gap-2">
+          <a href="{{ inv.urls.vms }}" class="display-6 fw-bold lh-1 text-reset text-decoration-none">{{ inv.vm_total }}</a><span class="text-muted mb-1">台</span>
+        </div>
+        <div class="mt-2 small">
+          {% if inv.vm_total %}
+          <div class="progress mb-1" style="height:4px;">
+            <div class="progress-bar bg-success" style="width:{% widthratio inv.vm_active inv.vm_total 100 %}%"></div>
+          </div>
+          {% endif %}
+          <a href="{{ inv.urls.vms_active }}" class="text-success text-decoration-none"><i class="mdi mdi-circle-medium"></i>運行 {{ inv.vm_active }}</a>
+          {% if inv.vm_other %}<a href="{{ inv.urls.vms_offline }}" class="text-secondary text-decoration-none ms-2"><i class="mdi mdi-circle-medium"></i>關機 {{ inv.vm_other }}</a>{% endif %}
+        </div>
+      </div>
+    </div>
+  </div>
+  <div class="col-6 col-md-3">
+    <div class="card shadow-sm h-100 border-0">
+      <div class="card-body">
+        <div class="d-flex align-items-center mb-2">
+          <i class="mdi mdi-link-variant-off fs-4 {% if inv.orphan_total %}text-warning{% else %}text-secondary{% endif %} me-2"></i>
+          <span class="text-muted small fw-semibold text-uppercase">Orphaned 物件</span>
+        </div>
+        <div class="d-flex align-items-end gap-2">
+          <span class="display-6 fw-bold lh-1 {% if inv.orphan_total %}text-warning{% endif %}">{{ inv.orphan_total }}</span><span class="text-muted mb-1">個</span>
+        </div>
+        <div class="mt-2 small">
+          {% for o in inv.orphans %}
+            <a href="{{ o.url }}" class="badge text-bg-warning text-decoration-none">{{ o.label }} {{ o.count }}</a>
+          {% empty %}
+            <span class="text-success"><i class="mdi mdi-check-circle"></i> vCenter 已不存在的物件會標記在這裡</span>
+          {% endfor %}
+        </div>
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="row g-3 mb-4">
+  {# ── Clusters ── #}
+  <div class="col-lg-8">
+    <div class="card shadow-sm h-100">
+      <h5 class="card-header bg-transparent"><i class="mdi mdi-server-network me-2"></i>叢集</h5>
+      <div class="card-body p-0">
+        {% if inv.clusters %}
+        <table class="table table-sm table-hover mb-0 align-middle">
+          <thead class="table-light">
+            <tr>
+              <th>叢集</th><th>Site</th>
+              <th class="text-center">主機</th><th class="text-center">VM（運行 / 全部）</th>
+              <th class="text-end">vCPU</th><th class="text-end">記憶體</th><th class="text-end">磁碟</th>
+            </tr>
+          </thead>
+          <tbody>
+          {% for row in inv.clusters %}
+            <tr>
+              <td><a href="{{ row.cluster.get_absolute_url }}" class="fw-semibold">{{ row.cluster.name }}</a></td>
+              <td>{% if row.cluster.scope %}<a href="{{ row.cluster.scope.get_absolute_url }}">{{ row.cluster.scope }}</a>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+              <td class="text-center"><a href="{{ row.hosts_url }}">{{ row.hosts }}</a></td>
+              <td class="text-center">
+                <a href="{{ row.vms_url }}"><span class="text-success fw-semibold">{{ row.active }}</span> / {{ row.vms }}</a>
+                {% if row.vms %}
+                <div class="progress mx-auto mt-1" style="height:3px; max-width:90px;">
+                  <div class="progress-bar bg-success" style="width:{% widthratio row.active row.vms 100 %}%"></div>
+                </div>
+                {% endif %}
+              </td>
+              <td class="text-end">{{ row.vcpus|floatformat:0 }}</td>
+              <td class="text-end">{{ row.memory_gb|floatformat:0 }} GB</td>
+              <td class="text-end">{{ row.disk_tb|floatformat:1 }} TB</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+          {% if inv.clusters|length > 1 %}
+          <tfoot class="table-light fw-semibold">
+            <tr>
+              <td colspan="2">合計</td>
+              <td class="text-center">{{ inv.totals.hosts }}</td>
+              <td class="text-center">{{ inv.totals.active }} / {{ inv.totals.vms }}</td>
+              <td class="text-end">{{ inv.totals.vcpus|floatformat:0 }}</td>
+              <td class="text-end">{{ inv.totals.memory_gb|floatformat:0 }} GB</td>
+              <td class="text-end">{{ inv.totals.disk_tb|floatformat:1 }} TB</td>
+            </tr>
+          </tfoot>
+          {% endif %}
+        </table>
+        <div class="px-3 py-2 small text-muted border-top">vCPU、記憶體、磁碟只計算運行中的 VM</div>
+        {% else %}
+          <div class="p-4 text-center text-muted">尚無已同步的叢集</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {# ── Sync health ── #}
+  <div class="col-lg-4">
+    <div class="card shadow-sm h-100">
+      <h5 class="card-header bg-transparent"><i class="mdi mdi-heart-pulse me-2"></i>同步狀態</h5>
+      <div class="card-body">
+        <div class="rounded border p-2 mb-3 {% if settings_obj.sync_schedule == 'disabled' %}border-warning{% endif %}">
+          <div class="d-flex align-items-center gap-2">
+            <i class="mdi mdi-calendar-clock fs-4 {% if settings_obj.sync_schedule == 'disabled' %}text-warning{% else %}text-primary{% endif %}"></i>
+            <div class="flex-grow-1">
+              <div class="small text-muted">同步排程</div>
+              {% if perms.vcenter_sync_plugin.change_vcentersyncsettings %}
+              <form method="post" action="{% url 'plugins:vcenter_sync_plugin:schedule' %}" class="d-flex gap-2">
+                {% csrf_token %}
+                <select name="sync_schedule" class="form-select form-select-sm" style="max-width: 10rem;" onchange="this.form.submit()">
+                  {% for value, label in schedule_choices %}
+                  <option value="{{ value }}"{% if value == settings_obj.sync_schedule %} selected{% endif %}>{{ label }}</option>
+                  {% endfor %}
+                </select>
+                <noscript><button type="submit" class="btn btn-sm btn-primary">儲存</button></noscript>
+              </form>
+              {% elif settings_obj.sync_schedule == 'disabled' %}
+                <span class="text-muted">—</span>
+              {% elif settings_obj.sync_schedule == 'daily' or settings_obj.sync_schedule == 'weekly' %}
+                <span class="badge text-bg-secondary">{{ settings_obj.get_sync_schedule_display }}</span>
+              {% else %}
+                <span class="badge text-bg-info">{{ settings_obj.get_sync_schedule_display }}</span>
+              {% endif %}
+            </div>
+          </div>
+          <div class="small mt-1">
+            {% if settings_obj.sync_schedule == 'disabled' %}
+              <span class="text-warning">排程已停用，只會在手動按下同步時執行。</span>
+            {% else %}
+              <span class="text-muted">下次同步：</span>
+              <span class="fw-semibold">{% if health.next_run == 'soon' %}15 分鐘內{% else %}{{ health.next_run|date:"m-d H:i" }}{% endif %}</span>
+            {% endif %}
+          </div>
+        </div>
+        {% if health.history %}
+        <div class="small text-muted mb-1">最近 {{ health.history|length }} 次同步</div>
+        <div class="d-flex flex-wrap gap-1 mb-3">
+          {% for job in health.history %}
+            <a href="{{ job.get_absolute_url }}" class="d-inline-block rounded bg-{{ job.get_status_color }}"
+               style="width:12px; height:22px;"
+               title="#{{ job.pk }} {{ job.get_status_display }} · {{ job.start_time|date:'m-d H:i' }}{% if job.duration %} · {{ job.duration|floatformat:0 }} 秒{% endif %}"></a>
+          {% endfor %}
+        </div>
+        {% endif %}
+        <table class="table table-sm table-borderless mb-0 small">
+          <tr>
+            <th class="text-muted fw-normal ps-0">上次同步</th>
+            <td class="text-end pe-0">
+              {% if health.last_job %}
+                <a href="{{ health.last_job.get_absolute_url }}">{{ health.last_job.start_time|timesince }}前</a>
+                <span class="badge text-bg-{{ health.last_job.get_status_color }}">{{ health.last_job.get_status_display }}</span>
+              {% else %}<span class="text-muted">從未同步</span>{% endif %}
+            </td>
+          </tr>
+          {% if health.last_success and health.last_success != health.last_job %}
+          <tr>
+            <th class="text-muted fw-normal ps-0">上次成功</th>
+            <td class="text-end pe-0"><a href="{{ health.last_success.get_absolute_url }}">{{ health.last_success.start_time|timesince }}前</a></td>
+          </tr>
+          {% endif %}
+          <tr>
+            <th class="text-muted fw-normal ps-0">成功率</th>
+            <td class="text-end pe-0">
+              {% if health.success_rate is not None %}
+                <span class="fw-semibold {% if health.success_rate >= 90 %}text-success{% elif health.success_rate >= 60 %}text-warning{% else %}text-danger{% endif %}">{{ health.success_rate }}%</span>
+              {% else %}—{% endif %}
+            </td>
+          </tr>
+          <tr>
+            <th class="text-muted fw-normal ps-0">平均耗時</th>
+            <td class="text-end pe-0">{% if health.avg_duration %}{{ health.avg_duration|floatformat:0 }} 秒{% else %}—{% endif %}</td>
+          </tr>
+          <tr>
+            <th class="text-muted fw-normal ps-0">錯誤通知</th>
+            <td class="text-end pe-0">
+              {% if settings_obj.alert_on_errors and settings_obj.telegram_chat_id %}<i class="mdi mdi-send text-info"></i> Telegram{% else %}<span class="text-muted">關閉</span>{% endif %}
+            </td>
+          </tr>
+        </table>
+        <hr>
+        <div class="small text-muted mb-1">vCenter</div>
+        {% for server in servers %}
+          <div class="d-flex align-items-center justify-content-between py-1">
+            <div>
+              <i class="mdi mdi-circle-medium {% if not server.enabled %}text-secondary{% elif server.last_sync_status == 'success' %}text-success{% elif server.last_sync_status == 'partial' %}text-warning{% elif server.last_sync_status == 'failed' %}text-danger{% else %}text-secondary{% endif %}"></i>
+              <a href="{{ server.get_absolute_url }}" class="fw-semibold">{{ server.name }}</a>
+              <span class="text-muted small">{{ server.host }}</span>
+            </div>
+            {% if not server.enabled %}<span class="badge text-bg-secondary">停用</span>{% endif %}
+          </div>
+        {% empty %}
+          <div class="text-muted small">還沒有 vCenter，<a href="{% url 'plugins:vcenter_sync_plugin:vcenterserver_add' %}">新增一台</a></div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+
+{% if inv.tag %}
+<div class="row g-3 mb-4">
+  {# ── ESXi hosts ── #}
+  <div class="col-lg-7">
+    <div class="card shadow-sm h-100">
+      <h5 class="card-header bg-transparent"><i class="mdi mdi-server me-2"></i>ESXi 主機</h5>
+      <div class="card-body p-0">
+        {% if inv.hosts %}
+        <table class="table table-sm table-hover mb-0 align-middle">
+          <thead class="table-light">
+            <tr><th>主機</th><th>叢集</th><th>狀態</th><th class="text-end">CPU 核心</th><th class="text-end">記憶體</th><th>機櫃</th><th>管理 IP</th></tr>
+          </thead>
+          <tbody>
+          {% for host in inv.hosts %}
+            <tr>
+              <td><a href="{{ host.get_absolute_url }}" class="fw-semibold">{{ host.name }}</a></td>
+              <td>{{ host.cluster|placeholder }}</td>
+              <td><span class="badge text-bg-{{ host.get_status_color }}">{{ host.get_status_display }}</span></td>
+              <td class="text-end">{{ host.custom_field_data.host_cpu_cores|placeholder }}</td>
+              <td class="text-end">{{ host.custom_field_data.host_memory|placeholder }}</td>
+              <td>{% if host.rack %}{{ host.rack }}{% if host.position %} <span class="text-muted">U{{ host.position|floatformat:0 }}</span>{% endif %}{% else %}<span class="text-muted">—</span>{% endif %}</td>
+              <td>{% if host.primary_ip4 %}<code>{{ host.primary_ip4.address.ip }}</code>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+            </tr>
+          {% endfor %}
+          </tbody>
+        </table>
+        {% else %}
+          <div class="p-4 text-center text-muted">尚無已同步的主機</div>
+        {% endif %}
+      </div>
+    </div>
+  </div>
+
+  {# ── OS distribution ── #}
+  <div class="col-lg-5">
+    <div class="card shadow-sm h-100">
+      <h5 class="card-header bg-transparent"><i class="mdi mdi-microsoft-windows me-2"></i>作業系統分布</h5>
+      <div class="card-body">
+        {% for p in inv.platforms %}
+          <div class="mb-2">
+            <div class="d-flex justify-content-between small">
+              <span class="text-truncate me-2" title="{{ p.name }}">{{ p.name }}</span>
+              <span class="text-muted flex-shrink-0">{{ p.count }} 台</span>
+            </div>
+            <div class="progress" style="height:6px;">
+              <div class="progress-bar" style="width:{{ p.percent }}%"></div>
+            </div>
+          </div>
+        {% empty %}
+          <div class="text-muted small">沒有 VM</div>
+        {% endfor %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endif %}
+
+<div class="row g-3">
+  {# ── Recent jobs ── #}
+  <div class="col-lg-7">
+    <div class="card shadow-sm h-100">
+      <h5 class="card-header bg-transparent d-flex align-items-center">
+        <i class="mdi mdi-history me-2"></i>最近的同步任務
+        <a href="{% url 'plugins:vcenter_sync_plugin:vcentersyncjob_list' %}" class="ms-auto btn btn-sm btn-outline-secondary">全部</a>
+      </h5>
+      <div class="card-body p-0">
+        <table class="table table-sm table-hover mb-0 align-middle">
+          <thead class="table-light"><tr><th>ID</th><th>狀態</th><th>觸發</th><th>開始</th><th>耗時</th><th>變更</th></tr></thead>
+          <tbody>
+          {% for job in jobs %}
+            <tr>
+              <td><a href="{{ job.get_absolute_url }}">#{{ job.pk }}</a>{% if job.dry_run %} <span class="badge text-bg-light">試跑</span>{% endif %}</td>
+              <td><span class="badge text-bg-{{ job.get_status_color }}">{{ job.get_status_display }}</span></td>
+              <td>{{ job.get_trigger_display }}{% if job.triggered_by %} <span class="text-muted small">({{ job.triggered_by }})</span>{% endif %}</td>
+              <td>{{ job.start_time|date:"m-d H:i" }}</td>
+              <td>{% if job.duration is not None %}{{ job.duration|floatformat:0 }} 秒{% else %}—{% endif %}</td>
+              <td>
+                {% with s=job.summary %}
+                {% if s.created %}<span class="badge text-bg-success">+{{ s.created }}</span>{% endif %}
+                {% if s.updated %}<span class="badge text-bg-info">~{{ s.updated }}</span>{% endif %}
+                {% if s.deleted %}<span class="badge text-bg-secondary">-{{ s.deleted }}</span>{% endif %}
+                {% if s.errors %}<span class="badge text-bg-danger">{{ s.errors }} 錯誤</span>{% endif %}
+                {% if s.warnings %}<span class="badge text-bg-warning">{{ s.warnings }} 警告</span>{% endif %}
+                {% if not s.created and not s.updated and not s.deleted and not s.errors and not s.warnings and not job.is_active %}<span class="text-muted small">無變更</span>{% endif %}
+                {% endwith %}
+              </td>
+            </tr>
+          {% empty %}
+            <tr><td colspan="6" class="text-muted text-center p-4">還沒有同步任務</td></tr>
+          {% endfor %}
+          </tbody>
+        </table>
+      </div>
+    </div>
+  </div>
+
+  {# ── Last changes ── #}
+  <div class="col-lg-5">
+    <div class="card shadow-sm h-100">
+      <h5 class="card-header bg-transparent d-flex align-items-center">
+        <i class="mdi mdi-file-compare me-2"></i>上次同步的變更
+        {% if changes_job %}<a href="{{ changes_job.get_absolute_url }}" class="ms-auto small">#{{ changes_job.pk }} · {{ changes_job.start_time|date:"m-d H:i" }}</a>{% endif %}
+      </h5>
+      <div class="card-body">
+        {% if not changes_job %}
+          <div class="text-muted small">還沒有正式同步</div>
+        {% else %}
+          {% for change in changes %}
+            <div class="small py-1 {% if not forloop.last %}border-bottom{% endif %}">
+              {% if change.kind == 'create' %}<i class="mdi mdi-plus-circle text-success"></i>
+              {% elif change.kind == 'delete' %}<i class="mdi mdi-minus-circle text-danger"></i>
+              {% elif change.kind == 'update' %}<i class="mdi mdi-pencil-circle text-info"></i>{% endif %}
+              <span class="{% if change.kind == 'more' %}text-muted{% endif %}">{{ change.message }}</span>
+            </div>
+          {% empty %}
+            <div class="text-muted small"><i class="mdi mdi-check-circle text-success"></i> 上次同步沒有變更，NetBox 與 vCenter 一致</div>
+          {% endfor %}
+        {% endif %}
+      </div>
+    </div>
+  </div>
+</div>
+{% endblock %}

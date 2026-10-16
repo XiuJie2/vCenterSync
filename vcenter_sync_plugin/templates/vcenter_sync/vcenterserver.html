@@ -1,0 +1,56 @@
+{% extends 'generic/object.html' %}
+{% load helpers %}
+
+{% block content %}
+<div class="row">
+  <div class="col col-md-6">
+    <div class="card">
+      <h5 class="card-header">vCenter 連線</h5>
+      <table class="table table-hover attr-table">
+        <tr><th scope="row">名稱</th><td>{{ object.name }}</td></tr>
+        <tr><th scope="row">說明</th><td>{{ object.description|placeholder }}</td></tr>
+        <tr><th scope="row">主機</th><td><code>{{ object.host }}:{{ object.port }}</code></td></tr>
+        <tr><th scope="row">帳號</th><td><code>{{ object.username }}</code></td></tr>
+        <tr><th scope="row">驗證 TLS</th><td>{% checkmark object.validate_tls %}</td></tr>
+        <tr><th scope="row">啟用</th><td>{% checkmark object.enabled %}</td></tr>
+      </table>
+    </div>
+    {% include 'inc/panels/tags.html' %}
+  </div>
+  <div class="col col-md-6">
+    <div class="card">
+      <h5 class="card-header">NetBox 對應</h5>
+      <table class="table table-hover attr-table">
+        <tr>
+          <th scope="row">預設 Site</th>
+          <td>{% if object.site %}<a href="{{ object.site.get_absolute_url }}">{{ object.site }}</a>{% else %}<span class="text-muted">vCenter: {{ object.name }}（自動建立）</span>{% endif %}</td>
+        </tr>
+        <tr><th scope="row">主機角色</th><td>{{ object.host_role|default:"Server" }}</td></tr>
+        <tr><th scope="row">主機名稱範本</th><td>{% if object.host_name_template %}<code>{{ object.host_name_template }}</code>{% else %}<span class="text-muted">保留 IP</span>{% endif %}</td></tr>
+        <tr><th scope="row">同步網段</th><td><code>{{ object.permitted_subnets }}</code></td></tr>
+        <tr>
+          <th scope="row">其他選項</th>
+          <td>{% if object.extra_options %}<pre class="mb-0 small">{{ object.extra_options }}</pre>{% else %}<span class="text-muted">—</span>{% endif %}</td>
+        </tr>
+        <tr>
+          <th scope="row">上次同步</th>
+          <td>
+            {% if object.last_sync %}{{ object.last_sync|date:"Y-m-d H:i" }}
+              {% if object.last_sync_status == 'success' %}<span class="badge text-bg-success">Success</span>
+              {% elif object.last_sync_status == 'partial' %}<span class="badge text-bg-warning">有錯誤</span>
+              {% elif object.last_sync_status == 'failed' %}<span class="badge text-bg-danger">Failed</span>{% endif %}
+            {% else %}<span class="text-muted">從未同步</span>{% endif %}
+          </td>
+        </tr>
+      </table>
+    </div>
+    <div class="card">
+      <div class="card-body small text-muted">
+        每次同步會一起處理所有啟用的 vCenter（netbox-sync 需要看到全部來源，才能正確標記不再存在的物件）。
+        <div class="mt-2">{% include 'vcenter_sync/_sync_buttons.html' %}</div>
+      </div>
+    </div>
+    {% include 'inc/panels/custom_fields.html' %}
+  </div>
+</div>
+{% endblock %}
