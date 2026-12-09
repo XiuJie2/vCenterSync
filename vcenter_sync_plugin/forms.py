@@ -12,11 +12,43 @@ from .models import VCenterServer, VCenterSyncJob, VCenterSyncSettings
 
 
 class _SecretWidget(forms.PasswordInput):
+    """Never sends a stored secret back to the browser."""
+
     def __init__(self):
-        super().__init__(render_value=True)
+        super().__init__(render_value=False)
 
 
-class VCenterServerForm(NetBoxModelForm):
+class _KeepSecretsMixin:
+    """Secret fields are rendered empty; leaving one blank keeps the stored value.
+
+    secret_form_fields lists the form fields that hold secrets.
+    """
+
+    secret_form_fields = ()
+
+    def __init__(self, *args, **kwargs):
+        super().__init__(*args, **kwargs)
+        for name in self.secret_form_fields:
+            if self._has_stored(name):
+                field = self.fields[name]
+                field.required = False
+                field.widget.attrs["placeholder"] = "已設定，留空則不變更"
+
+    def _has_stored(self, name):
+        return bool(self.instance.pk and getattr(self.instance, name, ""))
+
+    def clean(self):
+        super().clean()
+        # NetBoxModelForm.clean() returns None, so use self.cleaned_data.
+        cleaned_data = self.cleaned_data
+        for name in self.secret_form_fields:
+            if not cleaned_data.get(name) and self._has_stored(name):
+                cleaned_data[name] = getattr(self.instance, name)
+        return cleaned_data
+
+
+class VCenterServerForm(_KeepSecretsMixin, NetBoxModelForm):
+    secret_form_fields = ("password",)
     password = forms.CharField(widget=_SecretWidget())
     site = DynamicModelChoiceField(
         queryset=Site.objects.all(),
@@ -62,9 +94,16 @@ class VCenterServerForm(NetBoxModelForm):
         return value
 
 
-class VCenterSyncSettingsForm(forms.ModelForm):
+class VCenterSyncSettingsForm(_KeepSecretsMixin, forms.ModelForm):
+    secret_form_fields = ("netbox_token", "telegram_bot_token", "discord_bot_token")
     netbox_token = forms.CharField(widget=_SecretWidget(), required=False, label="NetBox API token")
     telegram_bot_token = forms.CharField(widget=_SecretWidget(), required=False, label="Telegram bot token")
+    discord_bot_token = forms.CharField(
+        widget=_SecretWidget(),
+        required=False,
+        label="Discord bot token",
+        help_text="Bot 需加入伺服器，並在該頻道有「檢視頻道」「傳送訊息」「嵌入連結」權限",
+    )
 
     class Meta:
         model = VCenterSyncSettings
@@ -83,6 +122,8 @@ class VCenterSyncSettingsForm(forms.ModelForm):
             "alert_on_errors",
             "telegram_bot_token",
             "telegram_chat_id",
+            "discord_bot_token",
+            "discord_channel_id",
         )
         labels = {
             "netbox_url": "NetBox API 位址",
@@ -97,6 +138,7 @@ class VCenterSyncSettingsForm(forms.ModelForm):
             "job_retention_days": "同步紀錄保留天數",
             "alert_on_errors": "錯誤時通知",
             "telegram_chat_id": "Telegram chat ID",
+            "discord_channel_id": "Discord channel ID",
         }
 
 

@@ -20,7 +20,7 @@ DEFAULT_CACHE_DIRECTORY = "/var/lib/netbox-vcenter-sync/cache"
 class VCenterSyncSettings(SecretMaskMixin, NetBoxModel):
     """Settings shared by every sync run (singleton, pk=1)."""
 
-    secret_fields = ("netbox_token", "telegram_bot_token")
+    secret_fields = ("netbox_token", "telegram_bot_token", "discord_bot_token")
 
     netbox_url = models.CharField(
         max_length=200,
@@ -65,9 +65,16 @@ class VCenterSyncSettings(SecretMaskMixin, NetBoxModel):
 
     telegram_bot_token = EncryptedTextField(blank=True)
     telegram_chat_id = models.CharField(max_length=100, blank=True)
+    discord_bot_token = EncryptedTextField(blank=True)
+    discord_channel_id = models.CharField(
+        max_length=30,
+        blank=True,
+        validators=[RegexValidator(r"^\d+$", "Discord channel ID 只能是數字")],
+        help_text="Discord 開啟開發者模式後，在頻道上按右鍵 → 複製頻道 ID",
+    )
     alert_on_errors = models.BooleanField(
         default=True,
-        help_text="同步失敗或有錯誤時發 Telegram 通知",
+        help_text="同步失敗或有錯誤時發通知（Telegram、Discord，有設定的都會發）",
     )
 
     class Meta:

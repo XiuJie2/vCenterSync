@@ -37,11 +37,15 @@
         </div>
       </div>
       <div class="card mb-3">
-        <h5 class="card-header">Telegram 通知</h5>
+        <h5 class="card-header">通知</h5>
         <div class="card-body">
           {% render_field form.alert_on_errors %}
+          <h6 class="mt-3">Telegram</h6>
           {% render_field form.telegram_bot_token %}
           {% render_field form.telegram_chat_id %}
+          <h6 class="mt-3">Discord</h6>
+          {% render_field form.discord_bot_token %}
+          {% render_field form.discord_channel_id %}
         </div>
       </div>
     </div>

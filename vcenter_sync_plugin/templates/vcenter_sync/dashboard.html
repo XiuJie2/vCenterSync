@@ -254,7 +254,7 @@
           <tr>
             <th class="text-muted fw-normal ps-0">錯誤通知</th>
             <td class="text-end pe-0">
-              {% if settings_obj.alert_on_errors and settings_obj.telegram_chat_id %}<i class="mdi mdi-send text-info"></i> Telegram{% else %}<span class="text-muted">關閉</span>{% endif %}
+              {% if settings_obj.alert_on_errors and alert_channels %}<i class="mdi mdi-send text-info"></i> {{ alert_channels|join:"、" }}{% else %}<span class="text-muted">關閉</span>{% endif %}
             </td>
           </tr>
         </table>

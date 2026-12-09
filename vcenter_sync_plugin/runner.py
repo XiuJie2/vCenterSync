@@ -283,35 +283,96 @@ def run_job(job_id):
     return {"status": status, "job_id": job.pk}
 
 
-def send_failure_alert(settings, job):
-    """Telegram message for a failed sync or one with errors. Returns True when sent."""
-    import requests
+_DISCORD_COLOR_FAILED = 0xED4245  # red
+_DISCORD_COLOR_ERRORS = 0xF5A623  # orange
+_DISCORD_MARKDOWN = re.compile(r"([\\*_~`|>])")
 
-    if not settings.telegram_bot_token or not settings.telegram_chat_id:
-        return None
+
+def alert_channels(settings):
+    """Names of the alert channels that are fully configured."""
+    channels = []
+    if settings.telegram_bot_token and settings.telegram_chat_id:
+        channels.append("Telegram")
+    if settings.discord_bot_token and settings.discord_channel_id:
+        channels.append("Discord")
+    return channels
+
+
+def _alert_content(job):
+    """(failed, title, lines) for a failed sync or one with errors. Lines are plain text."""
     failed = job.status == SyncJobStatusChoices.FAILED
     summary = job.summary or {}
+    title = f"{'🔴' if failed else '🟠'} vCenter 同步{'失敗' if failed else '有錯誤'}"
     lines = [
-        f"{'🔴' if failed else '🟠'} <b>vCenter 同步{'失敗' if failed else '有錯誤'}</b>",
-        "",
         f"📋 任務: #{job.pk}（{job.get_trigger_display()}）",
-        f"🖥️ vCenter: {html.escape(', '.join(job.servers or []) or '—')}",
+        f"🖥️ vCenter: {', '.join(job.servers or []) or '—'}",
         f"📅 時間: {timezone.localtime(job.end_time or timezone.now()).strftime('%Y-%m-%d %H:%M:%S')}",
     ]
     if job.error:
-        lines.append(f"❌ {html.escape(job.error[:300])}")
+        lines.append(f"❌ {job.error[:300]}")
     if summary.get("errors"):
         lines.append(f"❌ 錯誤 {summary['errors']} 筆：")
-        lines.extend(f"• {html.escape(m[:200])}" for m in summary.get("error_messages", [])[:5])
+        lines.extend(f"• {m[:200]}" for m in summary.get("error_messages", [])[:5])
+    return failed, title, lines
+
+
+def _send_telegram(settings, title, lines):
+    import requests
+
+    text = "\n".join([f"<b>{html.escape(title)}</b>", ""] + [html.escape(line) for line in lines])
     try:
         response = requests.post(
             f"https://api.telegram.org/bot{settings.telegram_bot_token}/sendMessage",
-            data={"chat_id": settings.telegram_chat_id, "text": "\n".join(lines), "parse_mode": "HTML"},
+            data={"chat_id": settings.telegram_chat_id, "text": text, "parse_mode": "HTML"},
             timeout=10,
         )
         if response.status_code == 200:
             return True
         logger.warning("Telegram alert failed: HTTP %s", response.status_code)
     except Exception as exc:
-        logger.warning("Telegram alert failed: %s", exc)
+        # The request URL contains the bot token, so don't log the exception text.
+        logger.warning("Telegram alert failed: %s", type(exc).__name__)
     return False
+
+
+def _send_discord(settings, failed, title, lines):
+    import requests
+
+    description = "\n".join(_DISCORD_MARKDOWN.sub(r"\\\1", line) for line in lines)
+    if len(description) > 4096:
+        description = description[:4086] + "\n…(截斷)"
+    embed = {
+        "title": title[:256],
+        "description": description,
+        "color": _DISCORD_COLOR_FAILED if failed else _DISCORD_COLOR_ERRORS,
+    }
+    try:
+        response = requests.post(
+            f"https://discord.com/api/v10/channels/{settings.discord_channel_id}/messages",
+            json={"embeds": [embed]},
+            headers={"Authorization": f"Bot {settings.discord_bot_token}"},
+            timeout=10,
+        )
+        if response.status_code == 200:
+            return True
+        logger.warning("Discord alert failed: HTTP %s %s", response.status_code, response.text[:200])
+    except Exception as exc:
+        logger.warning("Discord alert failed: %s", exc)
+    return False
+
+
+def send_failure_alert(settings, job):
+    """Alert for a failed sync or one with errors, sent to every configured channel.
+
+    Returns None when no channel is configured, otherwise True when every channel succeeded.
+    """
+    channels = alert_channels(settings)
+    if not channels:
+        return None
+    failed, title, lines = _alert_content(job)
+    results = []
+    if "Telegram" in channels:
+        results.append(_send_telegram(settings, title, lines))
+    if "Discord" in channels:
+        results.append(_send_discord(settings, failed, title, lines))
+    return all(results)

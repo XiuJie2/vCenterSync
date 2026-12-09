@@ -19,7 +19,7 @@ from .forms import (
     VCenterSyncSettingsForm,
 )
 from .models import VCenterServer, VCenterSyncJob, VCenterSyncSettings
-from .runner import engine_dependencies_missing
+from .runner import alert_channels, engine_dependencies_missing
 from .tables import VCenterServerTable, VCenterSyncJobTable
 from .tasks import SyncAlreadyRunning, active_job, start_sync
 
@@ -46,6 +46,7 @@ class DashboardView(PermissionRequiredMixin, View):
         changes_job, changes = last_changes()
         return render(request, "vcenter_sync/dashboard.html", {
             "settings_obj": settings,
+            "alert_channels": alert_channels(settings),
             "servers": VCenterServer.objects.select_related("site"),
             "jobs": VCenterSyncJob.objects.select_related("triggered_by").defer("log")[:8],
             "active_job": active_job(),
